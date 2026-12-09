@@ -10,6 +10,7 @@
 #include <QShortcut>
 #include <QKeyEvent>
 #include <QMediaPlayer>
+#include <QAudioOutput>
 #include "waveformwidget.h"
 
 class CustomTableWidget : public QTableWidget {
@@ -75,11 +76,13 @@ private:
     CustomTableWidget* tableWidget;
     QShortcut* f5Shortcut;
     QMediaPlayer* mediaPlayer;
+    QAudioOutput* audioOutput;
     QString lastSelectedFolderPath;
     QString currentSelectedFilePath;
     QStringList baseHeaders;
     int currentSortColumn;
     Qt::SortOrder currentSortOrder;
+    quint64 waveformRequestId = 0;
 };
 
 #endif // MAINWINDOW_H

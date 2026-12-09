@@ -1,128 +1,188 @@
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 #include <QHeaderView>
 #include <QFileDialog>
 #include <QDir>
 #include <QFile>
-#include <QDataStream>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QFutureWatcher>
 #include <QUrl>
 #include <QAudioOutput>
-//#include <QMediaContent>
-#include <QMediaPlayer>
-#include <QUrl>
+#include <QtEndian>
 
 #include "mainwindow.h"
+
+struct WavFileData {
+    quint16 audioFormat = 0;
+    quint16 channels = 0;
+    quint16 bitsPerSample = 0;
+    quint16 blockAlign = 0;
+    quint32 sampleRate = 0;
+    qint64 dataSize = 0;
+    QByteArray pcmData;
+
+    qint64 frameCount() const {
+        return blockAlign == 0 ? 0 : dataSize / blockAlign;
+    }
+};
+
+static quint16 readLittleEndian16(const char* data) {
+    return qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(data));
+}
+
+static quint32 readLittleEndian32(const char* data) {
+    return qFromLittleEndian<quint32>(reinterpret_cast<const uchar*>(data));
+}
+
+static bool readWavFile(const QString& filePath, WavFileData& wav, bool loadSamples) {
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+
+    const QByteArray riffHeader = file.read(12);
+    if (riffHeader.size() != 12 || qstrncmp(riffHeader.constData(), "RIFF", 4) != 0 ||
+        qstrncmp(riffHeader.constData() + 8, "WAVE", 4) != 0) {
+        return false;
+    }
+
+    const qint64 riffEnd = std::min<qint64>(file.size(), 8LL + readLittleEndian32(riffHeader.constData() + 4));
+    qint64 position = 12;
+    qint64 dataOffset = -1;
+    bool foundFormat = false;
+
+    while (position + 8 <= riffEnd) {
+        if (!file.seek(position)) return false;
+        const QByteArray chunkHeader = file.read(8);
+        if (chunkHeader.size() != 8) return false;
+
+        const quint32 chunkSize = readLittleEndian32(chunkHeader.constData() + 4);
+        const qint64 chunkDataOffset = position + 8;
+        if (chunkSize > riffEnd - chunkDataOffset) return false;
+
+        if (qstrncmp(chunkHeader.constData(), "fmt ", 4) == 0) {
+            if (chunkSize < 16) return false;
+            const QByteArray format = file.read(std::min<qint64>(chunkSize, 40));
+            if (format.size() < 16) return false;
+
+            wav.audioFormat = readLittleEndian16(format.constData());
+            wav.channels = readLittleEndian16(format.constData() + 2);
+            wav.sampleRate = readLittleEndian32(format.constData() + 4);
+            wav.blockAlign = readLittleEndian16(format.constData() + 12);
+            wav.bitsPerSample = readLittleEndian16(format.constData() + 14);
+
+            if (wav.audioFormat == 0xfffe) {
+                static constexpr uchar guidTail[] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
+                if (chunkSize < 40 || format.size() < 40 ||
+                    std::memcmp(format.constData() + 28, guidTail, sizeof(guidTail)) != 0) {
+                    return false;
+                }
+                const quint16 validBits = readLittleEndian16(format.constData() + 18);
+                if (validBits != 0 && validBits != wav.bitsPerSample) return false;
+                const quint32 subFormat = readLittleEndian32(format.constData() + 24);
+                if (subFormat != 1 && subFormat != 3) return false;
+                wav.audioFormat = static_cast<quint16>(subFormat);
+            }
+            foundFormat = true;
+        } else if (qstrncmp(chunkHeader.constData(), "data", 4) == 0 && dataOffset < 0) {
+            dataOffset = chunkDataOffset;
+            wav.dataSize = chunkSize;
+        }
+
+        position = chunkDataOffset + chunkSize + (chunkSize & 1U);
+    }
+
+    if (!foundFormat || dataOffset < 0 || wav.channels == 0 || wav.sampleRate == 0 ||
+        wav.blockAlign == 0 || wav.dataSize == 0) {
+        return false;
+    }
+
+    const int bytesPerSample = (wav.bitsPerSample + 7) / 8;
+    const bool pcmFormat = wav.audioFormat == 1 &&
+        (wav.bitsPerSample == 8 || wav.bitsPerSample == 16 || wav.bitsPerSample == 24 || wav.bitsPerSample == 32);
+    const bool floatFormat = wav.audioFormat == 3 && (wav.bitsPerSample == 32 || wav.bitsPerSample == 64);
+    if ((!pcmFormat && !floatFormat) || wav.blockAlign < wav.channels * bytesPerSample) return false;
+
+    if (loadSamples) {
+        if (!file.seek(dataOffset)) return false;
+        wav.pcmData = file.read(wav.dataSize);
+        if (wav.pcmData.size() != wav.dataSize) return false;
+    }
+    return wav.frameCount() > 0;
+}
+
+static float decodeWavSample(const uchar* sample, quint16 audioFormat, quint16 bitsPerSample) {
+    if (audioFormat == 3 && bitsPerSample == 32) {
+        const quint32 bits = qFromLittleEndian<quint32>(sample);
+        float value;
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
+    }
+    if (audioFormat == 3 && bitsPerSample == 64) {
+        const quint64 bits = qFromLittleEndian<quint64>(sample);
+        double value;
+        std::memcpy(&value, &bits, sizeof(value));
+        return static_cast<float>(value);
+    }
+    if (bitsPerSample == 8) return (static_cast<int>(sample[0]) - 128) / 128.0f;
+    if (bitsPerSample == 16) {
+        qint32 value = qFromLittleEndian<quint16>(sample);
+        if (value & 0x8000) value -= 0x10000;
+        return value / 32768.0f;
+    }
+    if (bitsPerSample == 24) {
+        qint32 value = static_cast<qint32>(sample[0]) |
+            (static_cast<qint32>(sample[1]) << 8) |
+            (static_cast<qint32>(sample[2]) << 16);
+        if (value & 0x800000) value |= static_cast<qint32>(0xff000000);
+        return value / 8388608.0f;
+    }
+    if (bitsPerSample == 32) {
+        qint64 value = qFromLittleEndian<quint32>(sample);
+        if (value & 0x80000000LL) value -= 0x100000000LL;
+        return static_cast<float>(value / 2147483648.0);
+    }
+    return 0.0f;
+}
 
 static WaveformData processAudioFileOffThread(const QString& filePath, const QString& fileName, int targetColumns) {
     WaveformData result;
     result.fileName = fileName;
 
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) return result;
+    WavFileData wav;
+    if (!readWavFile(filePath, wav, true)) return result;
 
-    QByteArray header = file.read(44);
-    if (header.size() < 44) return result;
-
-    QDataStream stream(header);
-    stream.setByteOrder(QDataStream::LittleEndian);
-
-    char chunkId[4], waveId[4];
-    stream.readRawData(chunkId, 4);
-    quint32 chunkSize;
-    stream >> chunkSize;
-    stream.readRawData(waveId, 4);
-
-    if (qstrncmp(chunkId, "RIFF", 4) != 0 || qstrncmp(waveId, "WAVE", 4) != 0) return result;
-
-    char fmtId[4];
-    quint32 fmtSize;
-    quint16 audioFormat, channels, bitsPerSample, blockAlign;
-    quint32 sampleRate, byteRate;
-
-    stream.readRawData(fmtId, 4);
-    stream >> fmtSize >> audioFormat >> channels >> sampleRate >> byteRate >> blockAlign >> bitsPerSample;
-
-    if (byteRate == 0 || channels == 0) return result;
-
-    qint64 dataSize = file.size() - 44;
-    result.durationMs = (dataSize * 1000) / byteRate;
-
-    QByteArray pcmData = file.readAll();
-    file.close();
-
-    int bytesPerSample = bitsPerSample / 8;
-    if (bytesPerSample == 0) return result;
-
-    int totalFrameSamples = pcmData.size() / bytesPerSample;
-    int totalFrames = totalFrameSamples / channels;
-
-    if (totalFrames <= 0) return result;
-
-    int columns = std::max(1, targetColumns);
+    const qint64 totalFrames = wav.frameCount();
+    result.durationMs = totalFrames * 1000 / wav.sampleRate;
+    const int columns = static_cast<int>(std::min<qint64>(std::max(1, targetColumns), totalFrames));
     result.minMaxPeaks.resize(columns);
 
-    const char* rawPtr = pcmData.constData();
-    int totalPcmBytes = pcmData.size();
-
+    const uchar* rawData = reinterpret_cast<const uchar*>(wav.pcmData.constData());
+    const int bytesPerSample = (wav.bitsPerSample + 7) / 8;
     for (int col = 0; col < columns; ++col) {
-        // Calculate exact frame range for this column
-        int startFrame = static_cast<int>((static_cast<double>(col) / columns) * totalFrames);
-        int endFrame = static_cast<int>((static_cast<double>(col + 1) / columns) * totalFrames);
-        
-        // Ensure at least 1 frame is evaluated per column
-        if (endFrame <= startFrame) {
-            endFrame = std::min(startFrame + 1, totalFrames);
-        }
+        const qint64 startFrame = static_cast<qint64>(col) * totalFrames / columns;
+        const qint64 endFrame = std::max(startFrame + 1, static_cast<qint64>(col + 1) * totalFrames / columns);
+        float minValue = 1.0f;
+        float maxValue = -1.0f;
 
-        float minVal = 1.0f;
-        float maxVal = -1.0f;
-        bool sampleFound = false;
-
-        for (int frame = startFrame; frame < endFrame && frame < totalFrames; ++frame) {
-            for (int ch = 0; ch < channels; ++ch) {
-                int sampleIdx = (frame * channels) + ch;
-                int byteOffset = sampleIdx * bytesPerSample;
-                
-                if (byteOffset + bytesPerSample > totalPcmBytes) break;
-
-                float sampleNormalized = 0.0f;
-
-                if (bitsPerSample == 16) {
-                    int16_t val = *reinterpret_cast<const int16_t*>(rawPtr + byteOffset);
-                    sampleNormalized = val / 32768.0f;
-                } else if (bitsPerSample == 8) {
-                    uint8_t val = *reinterpret_cast<const uint8_t*>(rawPtr + byteOffset);
-                    sampleNormalized = (val - 128) / 128.0f;
-                } else if (bitsPerSample == 32) {
-                    if (audioFormat == 3) {
-                        sampleNormalized = *reinterpret_cast<const float*>(rawPtr + byteOffset);
-                    } else {
-                        int32_t val = *reinterpret_cast<const int32_t*>(rawPtr + byteOffset);
-                        sampleNormalized = val / 2147483648.0f;
-                    }
-                }
-
-                minVal = std::min(minVal, sampleNormalized);
-                maxVal = std::max(maxVal, sampleNormalized);
-                sampleFound = true;
+        for (qint64 frame = startFrame; frame < endFrame; ++frame) {
+            const uchar* frameData = rawData + frame * wav.blockAlign;
+            for (quint16 channel = 0; channel < wav.channels; ++channel) {
+                float value = decodeWavSample(frameData + channel * bytesPerSample, wav.audioFormat, wav.bitsPerSample);
+                if (!std::isfinite(value)) value = 0.0f;
+                value = std::clamp(value, -1.0f, 1.0f);
+                minValue = std::min(minValue, value);
+                maxValue = std::max(maxValue, value);
             }
         }
-
-        if (!sampleFound || minVal > maxVal) {
-            minVal = 0.0f;
-            maxVal = 0.0f;
-        }
-
-        result.minMaxPeaks[col] = qMakePair(minVal, maxVal);
+        result.minMaxPeaks[col] = qMakePair(minValue, maxValue);
     }
 
     result.isValid = true;
     return result;
 }
-
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
     lastSelectedFolderPath(QDir::homePath()),
@@ -130,7 +190,9 @@ MainWindow::MainWindow(QWidget* parent)
     currentSortOrder(Qt::AscendingOrder) {
     
     mediaPlayer = new QMediaPlayer(this);
-    //mediaPlayer->setVolume(100);
+    audioOutput = new QAudioOutput(this);
+    audioOutput->setVolume(0.5);
+    mediaPlayer->setAudioOutput(audioOutput);
 
     setupUI();
 }
@@ -220,6 +282,7 @@ void MainWindow::setupUI() {
 void MainWindow::openSamplesFolderAndScan() {
     QString folderPath = QFileDialog::getExistingDirectory(this, "Select Samples Folder", lastSelectedFolderPath);
     if (!folderPath.isEmpty()) {
+        ++waveformRequestId;
         lastSelectedFolderPath = folderPath;
         currentSelectedFilePath.clear();
         currentSortColumn = -1;
@@ -232,105 +295,68 @@ void MainWindow::openSamplesFolderAndScan() {
 
 void MainWindow::playSelectedSample() {
     if (!currentSelectedFilePath.isEmpty()) {
-        //mediaPlayer->setMedia(QMediaContent(QUrl::fromLocalFile(currentSelectedFilePath)));
-
-
-
-        QAudioOutput* audioOutput = new QAudioOutput(this);
         mediaPlayer->setSource(QUrl::fromLocalFile(currentSelectedFilePath));
-        mediaPlayer->setAudioOutput(audioOutput);
-        audioOutput->setVolume(0.5);
         mediaPlayer->play();
     }
 }
 
 bool MainWindow::parseWavHeader(const QString& filePath, qint64& fileSizeKB, quint32& sampleRate, quint16& channels, quint16& bitsPerSample, qint64& durationMs) {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) return false;
+    WavFileData wav;
+    if (!readWavFile(filePath, wav, false)) return false;
 
-    fileSizeKB = file.size() / 1024;
-
-    QByteArray header = file.read(44);
-    if (header.size() < 44) return false;
-
-    QDataStream stream(header);
-    stream.setByteOrder(QDataStream::LittleEndian);
-
-    char chunkId[4], waveId[4], fmtId[4];
-    stream.readRawData(chunkId, 4);
-    quint32 chunkSize;
-    stream >> chunkSize;
-    stream.readRawData(waveId, 4);
-
-    if (qstrncmp(chunkId, "RIFF", 4) != 0 || qstrncmp(waveId, "WAVE", 4) != 0) {
-        return false;
-    }
-
-    quint32 fmtSize;
-    quint16 audioFormat;
-    quint32 byteRate;
-    quint16 blockAlign;
-
-    stream.readRawData(fmtId, 4);
-    stream >> fmtSize >> audioFormat >> channels >> sampleRate >> byteRate >> blockAlign >> bitsPerSample;
-
-    if (byteRate > 0) {
-        qint64 dataSize = file.size() - 44;
-        durationMs = (dataSize * 1000) / byteRate;
-    } else {
-        durationMs = 0;
-    }
-
-    file.close();
+    fileSizeKB = QFileInfo(filePath).size() / 1024;
+    sampleRate = wav.sampleRate;
+    channels = wav.channels;
+    bitsPerSample = wav.bitsPerSample;
+    durationMs = wav.frameCount() * 1000 / wav.sampleRate;
     return true;
 }
-
 void MainWindow::scanWavDirectory(const QString& folderPath) {
     QDir dir(folderPath);
-    QStringList wavFiles = dir.entryList(QStringList() << "*.wav", QDir::Files);
+    const QStringList wavFiles = dir.entryList(QStringList() << "*.wav", QDir::Files);
 
     tableWidget->setRowCount(0);
-    tableWidget->setRowCount(wavFiles.size());
 
-    for (int i = 0; i < wavFiles.size(); ++i) {
-        QString fullPath = dir.absoluteFilePath(wavFiles[i]);
+    for (const QString& fileName : wavFiles) {
+        const QString fullPath = dir.absoluteFilePath(fileName);
         qint64 sizeKB = 0;
         quint32 rate = 0;
-        quint16 chans = 0, bits = 0;
+        quint16 channels = 0;
+        quint16 bits = 0;
         qint64 duration = 0;
 
-        if (parseWavHeader(fullPath, sizeKB, rate, chans, bits, duration)) {
-            tableWidget->setItem(i, 0, new QTableWidgetItem(wavFiles[i]));
+        if (!parseWavHeader(fullPath, sizeKB, rate, channels, bits, duration)) continue;
 
-            auto* sizeItem = new QTableWidgetItem();
-            sizeItem->setData(Qt::DisplayRole, sizeKB);
-            tableWidget->setItem(i, 1, sizeItem);
+        const int row = tableWidget->rowCount();
+        tableWidget->insertRow(row);
+        tableWidget->setItem(row, 0, new QTableWidgetItem(fileName));
 
-            auto* rateItem = new QTableWidgetItem();
-            rateItem->setData(Qt::DisplayRole, rate);
-            tableWidget->setItem(i, 2, rateItem);
+        auto* sizeItem = new QTableWidgetItem();
+        sizeItem->setData(Qt::DisplayRole, sizeKB);
+        tableWidget->setItem(row, 1, sizeItem);
 
-            auto* chansItem = new QTableWidgetItem();
-            chansItem->setData(Qt::DisplayRole, chans);
-            tableWidget->setItem(i, 3, chansItem);
+        auto* rateItem = new QTableWidgetItem();
+        rateItem->setData(Qt::DisplayRole, rate);
+        tableWidget->setItem(row, 2, rateItem);
 
-            auto* bitsItem = new QTableWidgetItem();
-            bitsItem->setData(Qt::DisplayRole, bits);
-            tableWidget->setItem(i, 4, bitsItem);
+        auto* channelsItem = new QTableWidgetItem();
+        channelsItem->setData(Qt::DisplayRole, channels);
+        tableWidget->setItem(row, 3, channelsItem);
 
-            auto* durationItem = new QTableWidgetItem();
-            durationItem->setData(Qt::DisplayRole, duration);
-            tableWidget->setItem(i, 5, durationItem);
-        }
+        auto* bitsItem = new QTableWidgetItem();
+        bitsItem->setData(Qt::DisplayRole, bits);
+        tableWidget->setItem(row, 4, bitsItem);
+
+        auto* durationItem = new QTableWidgetItem();
+        durationItem->setData(Qt::DisplayRole, duration);
+        tableWidget->setItem(row, 5, durationItem);
     }
 
-    // Automatically select and render waveform for the first row if valid files were loaded
     if (tableWidget->rowCount() > 0) {
         tableWidget->selectRow(0);
         onRowSelected(0);
     }
 }
-
 void MainWindow::handleHeaderClicked(int logicalIndex) {
     if (currentSortColumn == logicalIndex) {
         currentSortOrder = (currentSortOrder == Qt::AscendingOrder) ? Qt::DescendingOrder : Qt::AscendingOrder;
@@ -365,9 +391,12 @@ void MainWindow::onRowDoubleClicked(int row, int /*column*/) {
 }
 
 void MainWindow::onRowSelected(int row) {
+    const quint64 requestId = ++waveformRequestId;
     if (mediaPlayer) {
         mediaPlayer->stop();
     }
+
+    waveformWidget->setWaveformData(WaveformData{});
 
     QTableWidgetItem* item = tableWidget->item(row, 0);
     if (!item || lastSelectedFolderPath.isEmpty()) return;
@@ -382,8 +411,12 @@ void MainWindow::onRowSelected(int row) {
     });
 
     QFutureWatcher<WaveformData>* watcher = new QFutureWatcher<WaveformData>(this);
-    connect(watcher, &QFutureWatcher<WaveformData>::finished, this, [this, watcher]() {
-        waveformWidget->setWaveformData(watcher->result());
+    connect(watcher, &QFutureWatcher<WaveformData>::finished, this, [this, watcher, requestId]() {
+        if (requestId == waveformRequestId) {
+            const WaveformData data = watcher->result();
+            waveformWidget->setWaveformData(data);
+            if (data.isValid) playSelectedSample();
+        }
         watcher->deleteLater();
     });
 
