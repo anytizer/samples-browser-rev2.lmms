@@ -430,7 +430,11 @@ void MediaWidget::onRowSelected(int row) {
     QFutureWatcher<WaveformData>* watcher = new QFutureWatcher<WaveformData>(this);
     connect(watcher, &QFutureWatcher<WaveformData>::finished, this, [this, watcher, requestId]() {
         if (requestId == waveformRequestId) {
-            waveformWidget->setWaveformData(watcher->result());
+            const WaveformData data = watcher->result();
+            waveformWidget->setWaveformData(data);
+            if (data.isValid) {
+                playSelectedSample();
+            }
         }
         watcher->deleteLater();
     });
