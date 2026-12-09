@@ -35,6 +35,7 @@ private slots:
     void openSamplesFolderAndScan();
     void playSelectedSample();
     void handleHeaderClicked(int logicalIndex);
+    void applyRowFilters();
 
 private:
     void setupUI();
@@ -52,6 +53,9 @@ private:
     int currentSortColumn;
     Qt::SortOrder currentSortOrder;
     quint64 waveformRequestId;
+    QString currentNameFilter;
+    bool durationFilterEnabled = false;
+    bool sizeFilterEnabled = false;
 };
 
 #endif // LMMS_GUI_MEDIAWIDGET_H

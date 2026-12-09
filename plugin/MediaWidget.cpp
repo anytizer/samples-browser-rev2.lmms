@@ -281,14 +281,15 @@ void MediaWidget::setupUI() {
     connect(f5Shortcut, &QShortcut::activated, this, &MediaWidget::openSamplesFolderAndScan);
 
     connect(waveformWidget, &WaveformWidget::filterTextChanged, this, [this](const QString& filterText) {
-        for (int i = 0; i < tableWidget->rowCount(); ++i) {
-            QTableWidgetItem* item = tableWidget->item(i, 0);
-            if (item) {
-                bool matches = item->text().contains(filterText, Qt::CaseInsensitive);
-                tableWidget->setRowHidden(i, !matches);
-            }
-        }
+        currentNameFilter = filterText;
+        applyRowFilters();
     });
+    connect(waveformWidget, &WaveformWidget::filterOptionsChanged, this,
+        [this](bool durationOverFiveSeconds, bool sizeOverFiveHundredKb) {
+            durationFilterEnabled = durationOverFiveSeconds;
+            sizeFilterEnabled = sizeOverFiveHundredKb;
+            applyRowFilters();
+        });
 
     mainLayout->addWidget(waveformWidget, 2);
     mainLayout->addWidget(tableWidget, 4);
@@ -347,6 +348,7 @@ void MediaWidget::scanWavDirectory(const QString& folderPath) {
 
             auto* sizeItem = new QTableWidgetItem();
             sizeItem->setData(Qt::DisplayRole, sizeKB);
+            sizeItem->setData(Qt::UserRole, QFileInfo(fullPath).size());
             tableWidget->setItem(row, 1, sizeItem);
 
             auto* rateItem = new QTableWidgetItem();
@@ -371,6 +373,22 @@ void MediaWidget::scanWavDirectory(const QString& folderPath) {
     if (tableWidget->rowCount() > 0) {
         tableWidget->selectRow(0);
         onRowSelected(0);
+    }
+}
+
+void MediaWidget::applyRowFilters() {
+    for (int row = 0; row < tableWidget->rowCount(); ++row) {
+        const QTableWidgetItem* nameItem = tableWidget->item(row, 0);
+        const QTableWidgetItem* sizeItem = tableWidget->item(row, 1);
+        const QTableWidgetItem* durationItem = tableWidget->item(row, 5);
+        bool matches = nameItem && nameItem->text().contains(currentNameFilter, Qt::CaseInsensitive);
+        if (durationFilterEnabled) {
+            matches = matches && durationItem && durationItem->data(Qt::DisplayRole).toLongLong() >= 5000;
+        }
+        if (sizeFilterEnabled) {
+            matches = matches && sizeItem && sizeItem->data(Qt::UserRole).toLongLong() > 500LL * 1024;
+        }
+        tableWidget->setRowHidden(row, !matches);
     }
 }
 

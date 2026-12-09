@@ -31,6 +31,10 @@ WaveformWidget::WaveformWidget(QWidget* parent) : QWidget(parent) {
     btnOpenFolder = new QPushButton("Open Folder", this);
     btnPlaySound = new QPushButton("Play Sound", this);
     btnImportSample = new QPushButton("Import Sample", this);
+    btnDurationFilter = new QPushButton("[:05s+]", this);
+    btnSizeFilter = new QPushButton("[500kb+]", this);
+    btnDurationFilter->setCheckable(true);
+    btnSizeFilter->setCheckable(true);
 
     // Sky blue styling
     QString buttonStyle = 
@@ -54,12 +58,27 @@ WaveformWidget::WaveformWidget(QWidget* parent) : QWidget(parent) {
     btnOpenFolder->setStyleSheet(buttonStyle);
     btnPlaySound->setStyleSheet(buttonStyle);
     btnImportSample->setStyleSheet(buttonStyle);
+    const QString filterButtonStyle = buttonStyle +
+        "QPushButton:checked {"
+        "    background-color: #1565c0;"
+        "    color: #ffffff;"
+        "    border: 1px solid #42a5f5;"
+        "}"
+        "QPushButton:checked:hover {"
+        "    background-color: #1976d2;"
+        "    color: #ffffff;"
+        "    border: 1px solid #64b5f6;"
+        "}";
+    btnDurationFilter->setStyleSheet(filterButtonStyle);
+    btnSizeFilter->setStyleSheet(filterButtonStyle);
 
     // Overlay layout at bottom-right (Input added before Open Folder)
     QHBoxLayout* buttonLayout = new QHBoxLayout();
     buttonLayout->setContentsMargins(10, 10, 15, 12);
     buttonLayout->setSpacing(8);
     buttonLayout->addStretch();
+    buttonLayout->addWidget(btnDurationFilter);
+    buttonLayout->addWidget(btnSizeFilter);
     buttonLayout->addWidget(txtSearchFilter);
     buttonLayout->addWidget(btnOpenFolder);
     buttonLayout->addWidget(btnPlaySound);
@@ -72,6 +91,11 @@ WaveformWidget::WaveformWidget(QWidget* parent) : QWidget(parent) {
 
     // Signal connections
     connect(txtSearchFilter, &QLineEdit::textChanged, this, &WaveformWidget::filterTextChanged);
+    auto emitFilterOptions = [this]() {
+        emit filterOptionsChanged(btnDurationFilter->isChecked(), btnSizeFilter->isChecked());
+    };
+    connect(btnDurationFilter, &QPushButton::toggled, this, emitFilterOptions);
+    connect(btnSizeFilter, &QPushButton::toggled, this, emitFilterOptions);
     connect(btnOpenFolder, &QPushButton::clicked, this, &WaveformWidget::openFolderRequested);
     connect(btnPlaySound, &QPushButton::clicked, this, &WaveformWidget::playSoundRequested);
     connect(btnImportSample, &QPushButton::clicked, this, [this]() {

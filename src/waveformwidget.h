@@ -32,6 +32,7 @@ signals:
     void openFolderRequested();
     void playSoundRequested();
     void filterTextChanged(const QString& text);
+    void filterOptionsChanged(bool durationOverFiveSeconds, bool sizeOverFiveHundredKb);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -43,6 +44,8 @@ private:
     QPushButton* btnOpenFolder;
     QPushButton* btnPlaySound;
     QPushButton* btnImportSample;
+    QPushButton* btnDurationFilter;
+    QPushButton* btnSizeFilter;
     std::function<void(const QString&)> m_importCallback;
 };
 
