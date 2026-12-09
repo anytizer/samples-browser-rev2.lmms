@@ -3,6 +3,8 @@
 
 INCLUDE(BuildPlugin)
 
+find_package(Qt6 REQUIRED COMPONENTS Multimedia)
+
 BUILD_PLUGIN(samples2
     Samples2.h
     Samples2View.h
@@ -24,3 +26,5 @@ MOCFILES
 EMBEDDED_RESOURCES
     *.png
 )
+
+target_link_libraries(samples2 Qt6::Multimedia)

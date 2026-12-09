@@ -3,7 +3,6 @@
 #include <QObject>
 #include <QShortcut>
 #include <QString>
-#include <QMediaPlayer>
 #include <QStringList>
 #include <QCloseEvent>
 #include <QKeyEvent>

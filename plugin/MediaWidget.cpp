@@ -9,7 +9,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <QFutureWatcher>
 #include <QUrl>
-#include <QMediaContent>
+#include <QAudioOutput>
 
 #include "WaveformData.h"
 #include "MediaWidget.h"
@@ -141,7 +141,9 @@ MediaWidget::MediaWidget(QWidget* parent):
     currentSortOrder(Qt::AscendingOrder) {
     
     mediaPlayer = new QMediaPlayer(this);
-    mediaPlayer->setVolume(100);
+    audioOutput = new QAudioOutput(this);
+    audioOutput->setVolume(1.0);
+    mediaPlayer->setAudioOutput(audioOutput);
 
     setupUI();
     this->waveformWidget->setImportCallback([this](auto... args) {
@@ -153,8 +155,7 @@ void MediaWidget::setupUI() {
     setFixedSize(800, 600);
     setWindowTitle("Samples Scanner (rev2)");
 
-    QWidget* centralWidget = new QWidget(this);
-    QVBoxLayout* mainLayout = new QVBoxLayout(centralWidget);
+    QVBoxLayout* mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
@@ -244,7 +245,7 @@ void MediaWidget::openSamplesFolderAndScan() {
 
 void MediaWidget::playSelectedSample() {
     if (!currentSelectedFilePath.isEmpty()) {
-        mediaPlayer->setMedia(QMediaContent(QUrl::fromLocalFile(currentSelectedFilePath)));
+        mediaPlayer->setSource(QUrl::fromLocalFile(currentSelectedFilePath));
         mediaPlayer->play();
     }
 }

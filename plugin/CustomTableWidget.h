@@ -8,16 +8,13 @@
 #include <QWidget>
 #include <QShortcut>
 #include <QKeyEvent>
-#include <QMediaPlayer>
 
 namespace lmms::gui
 {
 class CustomTableWidget : public QTableWidget {
     Q_OBJECT
 public:
-    CustomTableWidget(QWidget* parent = nullptr) : QTableWidget(parent) {
-        this->setFixedSize(800, 660);
-    }
+    CustomTableWidget(QWidget* parent = nullptr) : QTableWidget(parent) {}
 
 signals:
     void rowActivatedByKeyboard(int row);

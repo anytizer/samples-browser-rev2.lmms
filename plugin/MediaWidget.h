@@ -11,6 +11,7 @@
 #include <QDomDocument>
 #include <QFileInfo>
 #include <QMediaPlayer>
+#include <QAudioOutput>
 #include "WaveformWidget.h"
 #include "CustomTableWidget.h"
 
@@ -44,6 +45,7 @@ private:
     CustomTableWidget* tableWidget;
     QShortcut* f5Shortcut;
     QMediaPlayer* mediaPlayer;
+    QAudioOutput* audioOutput;
     QString lastSelectedFolderPath;
     QString currentSelectedFilePath;
     QStringList baseHeaders;
