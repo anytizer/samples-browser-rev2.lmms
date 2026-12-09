@@ -51,6 +51,7 @@ private:
     QStringList baseHeaders;
     int currentSortColumn;
     Qt::SortOrder currentSortOrder;
+    quint64 waveformRequestId;
 };
 
 #endif // LMMS_GUI_MEDIAWIDGET_H
