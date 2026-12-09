@@ -3,9 +3,9 @@
 #ifndef LMMS_GUI_WAFEFORM_DATA_H
 #define LMMS_GUI_WAFEFORM_DATA_H
 
-#include <QVector>
 #include <QPair>
 #include <QString>
+#include <QVector>
 
 namespace lmms::gui
 {

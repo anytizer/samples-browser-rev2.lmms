@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <QHeaderView>
 #include <QFileDialog>
 #include <QDir>
@@ -8,8 +10,6 @@
 #include <QFutureWatcher>
 #include <QUrl>
 #include <QMediaContent>
-
-#include <algorithm>
 
 #include "WaveformData.h"
 #include "MediaWidget.h"

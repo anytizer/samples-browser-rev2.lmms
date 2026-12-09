@@ -3,6 +3,8 @@
 #ifndef WAVEFORMWIDGET_H
 #define WAVEFORMWIDGET_H
 
+#include <functional>
+
 #include <QWidget>
 #include <QVector>
 #include <QPair>
@@ -10,7 +12,6 @@
 #include <QLineEdit>
 #include <QHBoxLayout>
 #include <QMouseEvent>
-#include <functional>
 
 #include "WaveformData.h"
 

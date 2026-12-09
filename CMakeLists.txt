@@ -6,8 +6,8 @@ project(samples2 VERSION 1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Find Qt 5 packages
-find_package(Qt5 REQUIRED COMPONENTS Core Gui Widgets Concurrent Multimedia)
+# Find Qt6 packages
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Concurrent Multimedia)
 
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -21,11 +21,11 @@ add_executable(samples2
     src/waveformwidget.cpp
 )
 
-# Link Qt 5 libraries
+# Link Qt6 libraries
 target_link_libraries(samples2 PRIVATE
-    Qt5::Core
-    Qt5::Gui
-    Qt5::Widgets
-    Qt5::Concurrent
-    Qt5::Multimedia
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Concurrent
+    Qt6::Multimedia
 )

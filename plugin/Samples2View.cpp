@@ -10,8 +10,8 @@
 
 namespace lmms::gui
 {
-	Samples2View::Samples2View(Samples2* plugin)
-	: ToolPluginView(plugin)
+	Samples2View::Samples2View(Samples2* plugin):
+		ToolPluginView(plugin)
 	{
 		this->setWindowTitle("Samples Browser - Rev2");
 		this->setMinimumSize(800, 600);

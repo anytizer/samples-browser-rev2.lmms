@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <QHeaderView>
 #include <QFileDialog>
 #include <QDir>
@@ -7,8 +9,10 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <QFutureWatcher>
 #include <QUrl>
-#include <QMediaContent>
-#include <algorithm>
+#include <QAudioOutput>
+//#include <QMediaContent>
+#include <QMediaPlayer>
+#include <QUrl>
 
 #include "mainwindow.h"
 
@@ -126,7 +130,7 @@ MainWindow::MainWindow(QWidget* parent)
     currentSortOrder(Qt::AscendingOrder) {
     
     mediaPlayer = new QMediaPlayer(this);
-    mediaPlayer->setVolume(100);
+    //mediaPlayer->setVolume(100);
 
     setupUI();
 }
@@ -228,7 +232,14 @@ void MainWindow::openSamplesFolderAndScan() {
 
 void MainWindow::playSelectedSample() {
     if (!currentSelectedFilePath.isEmpty()) {
-        mediaPlayer->setMedia(QMediaContent(QUrl::fromLocalFile(currentSelectedFilePath)));
+        //mediaPlayer->setMedia(QMediaContent(QUrl::fromLocalFile(currentSelectedFilePath)));
+
+
+
+        QAudioOutput* audioOutput = new QAudioOutput(this);
+        mediaPlayer->setSource(QUrl::fromLocalFile(currentSelectedFilePath));
+        mediaPlayer->setAudioOutput(audioOutput);
+        audioOutput->setVolume(0.5);
         mediaPlayer->play();
     }
 }

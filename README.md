@@ -38,3 +38,8 @@ ln -s plugin /PATH/TO/[LMMS]/plugins/Samples2
     - at end of the graph
 - Optional autoplay on row activation.
 - Upgrade to Qt6.
+
+
+# Depends on:
+- sudo apt install qt6-multimedia-dev
+- sudo apt install qtmultimedia5-dev
